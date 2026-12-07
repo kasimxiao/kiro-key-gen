@@ -1,0 +1,18 @@
+{
+  "name": "kiro-key-gen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "批量创建 IAM Identity Center 用户、加入组,并为每个用户生成 Kiro API key",
+  "type": "commonjs",
+  "scripts": {
+    "create-users": "node create-users.js",
+    "add-to-group": "node add-to-group.js",
+    "gen-keys": "node gen.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "playwright": "^1.48.0"
+  }
+}

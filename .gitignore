@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+
+# 含密码、API key、浏览器登录态,不要提交
+*.csv
+!users.example.csv
+*.tmp
+out/
+profiles/
