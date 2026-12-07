@@ -12,24 +12,123 @@
 
 三步都可以重复执行:已完成的行会跳过,失败的行重跑即可。
 
-## 前提
+## 准备工作
 
-- Node.js 18 及以上,本机已安装 Google Chrome
-- AWS CLI v2,当前凭证(`AWS_PROFILE`)有 Identity Center 管理权限,`AWS_REGION` 设为 Identity Center 所在区域。最简单是挂托管策略 `AWSSSOMasterAccountAdministrator`
-- Identity Center 身份源是 Identity Center 目录(不是 AD 或外部 IdP)
-- Identity Center 的 MFA 设置不能要求"首次登录必须注册 MFA 设备"
-- 第 2 步用的组已在 Identity Center 创建,并已在 Kiro 控制台给该组分配订阅
-- Kiro 控制台已开启 "Enable users to generate API keys"
+执行命令前,按下面顺序逐项完成,每项都有验证命令。全部通过后再开始第 1 步。
+
+### 1. 安装软件
+
+| 软件 | 要求 | 验证命令 |
+|---|---|---|
+| Node.js | 18 及以上 | `node --version` |
+| Google Chrome | 任意新版本(脚本驱动本机 Chrome) | 能正常打开即可 |
+| AWS CLI | v2 | `aws --version`(输出以 `aws-cli/2.` 开头) |
+
+然后下载代码并安装依赖:
 
 ```bash
+git clone https://github.com/kasimxiao/kiro-key-gen.git
+cd kiro-key-gen
 npm install
-export AWS_PROFILE=<管理员 profile> AWS_REGION=us-east-1
+```
+
+### 2. 确认 Identity Center 的账户和区域
+
+脚本必须连到 **Identity Center 所在的 AWS 账户和区域**:
+
+- 账户: 通常是 AWS Organizations 的管理账户;如果把 Identity Center 委派给了某个成员账户,就是那个委派管理员账户
+- 区域: 打开 IAM Identity Center 控制台,右上角显示的区域(或 设置 -> 详细信息 里的主要区域)就是它所在区域,例如 `us-east-1`
+
+### 3. 准备管理员凭证(AWS CLI profile)
+
+需要一个 AWS CLI profile,它登录的身份在上述账户里有 Identity Center 管理权限。最简单的做法是给这个身份挂 AWS 托管策略 `AWSSSOMasterAccountAdministrator`(或 `AdministratorAccess`)。
+
+先看本机已有哪些 profile:
+
+```bash
+aws configure list-profiles
+```
+
+没有合适的就新建一个,二选一:
+
+- **方式 A: 通过 Identity Center 登录(推荐)**
+
+  ```bash
+  aws configure sso
+  # 按提示填写: SSO start URL、SSO 区域、选择上面那个账户、选择有管理权限的权限集
+  # 最后一步 "Profile name" 起一个名字,例如 idc-admin
+  aws sso login --profile idc-admin     # 之后每次登录过期都要重新执行
+  ```
+
+- **方式 B: 使用 IAM 用户的访问密钥**
+
+  ```bash
+  aws configure --profile idc-admin
+  # 依次填写 Access Key ID、Secret Access Key、默认区域(填 Identity Center 所在区域)
+  ```
+
+  这个 IAM 用户除了上面的管理权限,还需要 `sts:GetFederationToken`(脚本用它换取控制台登录)。不要使用 root 用户的密钥。
+
+设置环境变量(把 `idc-admin` 和 `us-east-1` 换成你的 profile 名和区域),并验证:
+
+```bash
+export AWS_PROFILE=idc-admin
+export AWS_REGION=us-east-1
+
+aws sts get-caller-identity           # Account 应为 Identity Center 所在账户
+aws sso-admin list-instances          # 应列出 1 个实例,能看到 IdentityStoreId(d- 开头)
+```
+
+如果 `list-instances` 返回空列表,说明账户或区域不对;返回 AccessDenied,说明权限不够。
+
+### 4. 检查 Identity Center 设置
+
+在 IAM Identity Center 控制台 -> 设置 中确认:
+
+- **身份源**: 必须是 "Identity Center 目录"。如果是 Active Directory 或外部身份提供商,用户和密码需在对应系统里管理,本工具不适用
+- **多重身份验证(MFA)**: 设置 -> 身份验证 -> 多重身份验证 -> 配置,"如果用户尚未注册 MFA 设备" 一项需选 **允许他们登录**(Allow them to sign in)。选其它三项时,新用户首次登录会要求注册设备或收邮件验证码,脚本无法自动完成。详见 [AWS 文档](https://docs.aws.amazon.com/singlesignon/latest/userguide/how-to-configure-mfa-device-enforcement.html)
+
+### 5. 准备组和 Kiro 订阅(第 2、3 步需要)
+
+1. 在 IAM Identity Center 控制台 -> 组 -> 创建组,例如 `kiro-users`
+2. 在 Kiro 控制台为这个组添加订阅,选择订阅档位。只需做一次,之后加入该组的用户都会获得订阅。注意每个订阅用户单独计费
+3. 在 Kiro 控制台 -> 设置 -> Kiro settings,把 **Enable users to generate API keys** 打开(默认关闭)。详见 [Kiro 文档](https://kiro.dev/docs/enterprise/governance/api-keys/)
+
+验证组存在:
+
+```bash
+aws identitystore list-groups --identity-store-id <上一步看到的 d- 开头 ID> --query 'Groups[].DisplayName'
+```
+
+### 6. 准备用户名单
+
+```bash
 cp users.example.csv users.csv
 ```
 
-## 第 1 步: 创建用户
+编辑 `users.csv`,每行一个用户,第一行是表头。最少只要 `username` 一列,示例:
 
-`users.csv` 每一行是一个用户,必填 `username`;可选 `email`、`givenName`、`familyName`、`displayName`。`email` 不填时用 `<username>@example.invalid` 占位,不需要真实邮箱。
+```csv
+username,email
+user01,
+user02,
+user03,
+```
+
+可选列: `email`(不填时用 `<username>@example.invalid` 占位,不需要真实邮箱)、`givenName`、`familyName`、`displayName`。要建多少个用户就写多少行。
+
+### 准备工作清单
+
+- [ ] `node --version` ≥ 18,`aws --version` 为 v2,已安装 Chrome,已 `npm install`
+- [ ] `export AWS_PROFILE=...` 和 `export AWS_REGION=...` 已设置
+- [ ] `aws sso-admin list-instances` 能列出实例
+- [ ] 身份源是 Identity Center 目录,MFA 设为"允许他们登录"
+- [ ] 组已创建并在 Kiro 控制台分配了订阅,API key 生成开关已打开
+- [ ] `users.csv` 已填好用户名
+
+注意: 新开终端窗口后环境变量会丢失,需要重新执行两条 `export`。
+
+## 第 1 步: 创建用户
 
 ```bash
 node create-users.js users.csv [--headed] [--gap 秒]
