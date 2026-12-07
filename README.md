@@ -141,7 +141,7 @@ Identity Center 没有设置密码的公开 API,脚本的做法是:
 3. 用一次性密码首次登录 AWS access portal,设置一个 20 位随机强密码
 4. 把密码写入该行 `password` 列,并写入 `startUrl`(门户地址)和 `region`
 
-`password` 有值的行会跳过。第 2 步依赖控制台页面结构,AWS 改版后可能需要调整 `create-users.js` 里的 `TXT` 和选择器。
+`password` 有值的行会跳过。上面的第 2 点依赖控制台页面结构,AWS 改版后可能需要调整 `create-users.js` 里的 `TXT` 和选择器。
 
 ## 第 2 步: 加入组
 
