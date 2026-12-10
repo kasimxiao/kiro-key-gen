@@ -128,6 +128,41 @@ user03,
 
 注意: 新开终端窗口后环境变量会丢失,需要重新执行两条 `export`。
 
+## 在 AWS CloudShell 中执行(可选)
+
+不想在本机装软件、配 AK/SK 时,可以在 AWS CloudShell 里执行。CloudShell 直接使用当前控制台登录身份(role)的临时凭证,不需要 profile 和访问密钥。上面准备工作中的第 1、3 步由下面的操作代替,第 2、4、5、6 步仍需完成。
+
+1. 用有 Identity Center 管理权限的身份登录 **Identity Center 所在账户**的控制台,把右上角区域切到 **Identity Center 所在区域**,点击顶部工具栏的 CloudShell 图标打开终端
+
+2. 验证凭证并安装 Chrome(CloudShell 自带 Node.js 和 AWS CLI v2):
+
+   ```bash
+   aws configure export-credentials --format process | grep -c SessionToken   # 输出 1
+   aws sso-admin list-instances                                                 # 能列出实例
+   sudo dnf install -y https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
+   google-chrome --version
+   ```
+
+3. 下载代码并设置区域(把 `us-east-1` 换成 Identity Center 所在区域):
+
+   ```bash
+   cd ~
+   git clone https://github.com/kasimxiao/kiro-key-gen.git
+   cd kiro-key-gen
+   npm install
+   export AWS_REGION=us-east-1
+   ```
+
+4. 准备 `users.csv`: 用 `cp users.example.csv users.csv` 后编辑,或通过右上角 Actions -> Upload file 上传
+
+5. 之后按下面第 1~3 步执行,命令相同。失败截图 `out/error-*.png` 可通过 Actions -> Download file 下载查看
+
+注意:
+
+- CloudShell 只保留 `$HOME` 目录(1 GB)。Chrome 装在系统目录,会话回收后会丢失,重新打开 CloudShell 时需再执行一次第 2 步的 `dnf install`;`export AWS_REGION` 也需重新执行
+- 约 20~30 分钟无操作会断开会话,用户较多时注意保持窗口活动,断开后重跑即可(已完成的行会跳过)
+- 用完删除 `~/kiro-key-gen` 下的 csv、`out/`、`profiles/`,它们含密码、API key 和登录态
+
 ## 第 1 步: 创建用户
 
 ```bash
@@ -178,7 +213,7 @@ node gen.js users.csv --only u1 --force    # 已有 key 也重新生成(覆盖 c
 |---|---|
 | 区域 xxx 没有 IAM Identity Center 实例 | `AWS_REGION` 不是 Identity Center 所在区域 |
 | 登录要求注册 MFA 设备 | Identity Center 的 MFA 设置要求首次登录注册设备 |
-| 该用户没有 Kiro 订阅(No profiles available) | 用户不在已分配订阅的组里,或订阅还没生效 |
+| 该用户没有 Kiro 订阅(No profiles available) | 用户不在已分配订阅的组里,或订阅还没生效(刚给组分配订阅时需等待一段时间,10~15 分钟后重跑) |
 | 创建 key 被拒: API key limit exceeded | 该用户的 API key 数量已达上限,先在 Kiro 控制台删除旧 key |
 
 ## 文件
