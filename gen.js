@@ -22,8 +22,11 @@ const { chromium } = require('playwright');
 const { loadCsv } = require('./lib/csv');
 const { parseArgs, usage, sleep } = require('./lib/cli');
 
-const CONSOLE_URL = 'https://app.kiro.dev';
-const KEYS_URL = CONSOLE_URL + '/settings/api-keys';
+// Kiro 控制台按 Kiro profile 所在区域分站: us-east-1 为 app.kiro.dev,eu-central-1 为 eu-central-1.app.kiro.dev
+// 默认按 csv 的 region 列选择,可用环境变量 KIRO_CONSOLE_URL 覆盖(Kiro profile 与 Identity Center 不在同一区域时)
+const consoleUrl = (acct) => process.env.KIRO_CONSOLE_URL
+  || (acct.region === 'eu-central-1' ? 'https://eu-central-1.app.kiro.dev' : 'https://app.kiro.dev');
+const KIRO_HOST = /^https:\/\/([a-z0-9-]+\.)?app\.kiro\.dev(\/|$)/;
 const OUT = path.join(__dirname, 'out');
 const PROFILES = path.join(__dirname, 'profiles');
 const KEY_RE = /ksk_[A-Za-z0-9_\-]{16,}/;
@@ -85,7 +88,7 @@ async function clickIf(page, candidates, timeout) {
   return !!el;
 }
 
-const onConsole = (page) => page.url().startsWith(CONSOLE_URL) && !/\/signin/.test(page.url());
+const onConsole = (page) => KIRO_HOST.test(page.url()) && !/\/signin/.test(page.url());
 
 // 每个用户一份浏览器配置目录,登录态可复用,重跑时免登录
 function launch(user, headed) {
@@ -115,7 +118,7 @@ function totp(secretB32) {
 
 // Kiro 登录页 -> 填 Start URL -> Identity Center 用户名/密码 -> (MFA) -> 授权 -> 回到控制台
 async function login(page, acct) {
-  await page.goto(CONSOLE_URL + '/signin', { waitUntil: 'domcontentloaded' });
+  await page.goto(consoleUrl(acct) + '/signin', { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle').catch(() => {});
   if (onConsole(page)) return; // 已登录
 
@@ -143,7 +146,7 @@ async function login(page, acct) {
   }
   await clickIf(page, SEL.continueBtn);
 
-  await page.waitForURL((u) => !u.toString().startsWith(CONSOLE_URL), { timeout: 30000 });
+  await page.waitForURL((u) => !KIRO_HOST.test(u.toString()), { timeout: 30000 });
   const user = await find(page, SEL.username, 20000);
   if (!user) throw new Error('未找到 Identity Center 用户名输入框');
   await user.fill(acct.username);
@@ -172,10 +175,10 @@ async function login(page, acct) {
   throw new Error(`登录 90 秒未完成,停在: ${page.url()}`);
 }
 
-async function createKey(page, label) {
-  await page.goto(KEYS_URL, { waitUntil: 'domcontentloaded' });
+async function createKey(page, label, acct) {
+  await page.goto(consoleUrl(acct) + '/settings/api-keys', { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle').catch(() => {});
-  if (!onConsole(page)) throw new Error('登录后仍被重定向到登录页');
+  if (!onConsole(page)) throw new Error(`登录后仍被重定向到登录页,停在: ${page.url().split('?')[0]}`);
 
   const btn = await find(page, SEL.createBtn, 15000);
   if (!btn && /no profiles available/i.test(await page.locator('body').innerText().catch(() => '')))
@@ -241,7 +244,7 @@ async function main() {
     try {
       await login(page, acct);
       const label = `${opts.name || 'apikey'}-${acct.username}-${new Date().toISOString().slice(0, 10)}`;
-      const apiKey = await createKey(page, label);
+      const apiKey = await createKey(page, label, acct);
       set(acct, 'apiKey', apiKey);
       // 追加一份历史记录,--force 覆盖 csv 时旧 key 仍可在这里找到
       const hist = path.join(OUT, 'keys.csv');

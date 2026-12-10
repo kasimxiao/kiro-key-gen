@@ -198,6 +198,8 @@ node gen.js users.csv --only u1 --force    # 已有 key 也重新生成(覆盖 c
 其它参数: `--gap 秒`(用户间隔,默认 15,实际 1~2 倍随机)、`--name 前缀`(key 名称前缀,默认 apikey)。
 用户开了 TOTP MFA 时,把 base32 密钥填到 `totpSecret` 列。
 
+Kiro 控制台按 Kiro profile 所在区域分站: `region` 列为 `eu-central-1` 时打开 `eu-central-1.app.kiro.dev`,其它区域打开 `app.kiro.dev`。Kiro profile 与 Identity Center 不在同一区域时,用环境变量 `KIRO_CONSOLE_URL` 指定(如 `export KIRO_CONSOLE_URL=https://eu-central-1.app.kiro.dev`)。
+
 只想给已有用户生成 key 时,可以跳过前两步:手工准备含 `username,password` 两列的 csv,并设置环境变量 `IDC_START_URL`(访问门户 URL,如 `https://d-xxxxxxxxxx.awsapps.com/start`)和 `IDC_REGION`。
 
 ## 产出
