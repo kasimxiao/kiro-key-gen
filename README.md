@@ -130,15 +130,16 @@ user03,
 
 ## 在 AWS CloudShell 中执行(可选)
 
-不想在本机装软件、配 AK/SK 时,可以在 AWS CloudShell 里执行。CloudShell 直接使用当前控制台登录身份(role)的临时凭证,不需要 profile 和访问密钥。上面准备工作中的第 1、3 步由下面的操作代替,第 2、4、5、6 步仍需完成。
+不想在本机装软件时,可以在 AWS CloudShell 里执行。上面准备工作中的第 1 步由下面的操作代替,第 2、4、5、6 步仍需完成。凭证分两种情况:
+
+- 用 **role** 登录控制台(SSO 权限集、切换角色、联合登录等): 直接用 CloudShell 自带凭证,不需要 profile 和访问密钥
+- 用 **IAM 用户**登录控制台: CloudShell 自带凭证无法用于第 1 步的控制台免密登录,需按准备工作第 3 步方式 B 配置该 IAM 用户的访问密钥 profile 并 `export AWS_PROFILE`
 
 1. 用有 Identity Center 管理权限的身份登录 **Identity Center 所在账户**的控制台,把右上角区域切到 **Identity Center 所在区域**,点击顶部工具栏的 CloudShell 图标打开终端
 
-2. 验证凭证并安装 Chrome(CloudShell 自带 Node.js 和 AWS CLI v2):
+2. 安装 Chrome(CloudShell 自带 Node.js 和 AWS CLI v2):
 
    ```bash
-   aws configure export-credentials --format process | grep -c SessionToken   # 输出 1
-   aws sso-admin list-instances                                                 # 能列出实例
    sudo dnf install -y https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
    google-chrome --version
    ```
@@ -155,13 +156,41 @@ user03,
 
 4. 准备 `users.csv`: 用 `cp users.example.csv users.csv` 后编辑,或通过右上角 Actions -> Upload file 上传
 
-5. 之后按下面第 1~3 步执行,命令相同。失败截图 `out/error-*.png` 可通过 Actions -> Download file 下载查看
+5. 按下面「执行前检查」确认凭证后,再按第 1~3 步执行,命令相同。失败截图 `out/error-*.png` 可通过 Actions -> Download file 下载查看
 
 注意:
 
-- CloudShell 只保留 `$HOME` 目录(1 GB)。Chrome 装在系统目录,会话回收后会丢失,重新打开 CloudShell 时需再执行一次第 2 步的 `dnf install`;`export AWS_REGION` 也需重新执行
+- CloudShell 只保留 `$HOME` 目录(1 GB)。Chrome 装在系统目录,会话回收后会丢失,重新打开 CloudShell 时需再执行一次第 2 步的 `dnf install`。`export` 的环境变量只对当前标签页有效,新开标签页或重新连接后需重新执行,并重做「执行前检查」
 - 约 20~30 分钟无操作会断开会话,用户较多时注意保持窗口活动,断开后重跑即可(已完成的行会跳过)
 - 用完删除 `~/kiro-key-gen` 下的 csv、`out/`、`profiles/`,它们含密码、API key 和登录态
+
+## 执行前检查
+
+每次执行前(包括新开终端、新开 CloudShell 标签页、重新连接后)都先做一遍。环境变量只对当前终端有效,检查和执行必须在同一个终端里。
+
+```bash
+git pull && npm install                          # 在 kiro-key-gen 目录下执行,代码更新到最新
+echo "AWS_PROFILE=${AWS_PROFILE:-未设置} AWS_REGION=${AWS_REGION:-未设置}"
+aws configure list | grep access_key             # 看 TYPE 列: 凭证来源
+aws sts get-caller-identity --query Arn --output text
+aws sso-admin list-instances --query 'Instances[].IdentityStoreId' --output text
+google-chrome --version
+```
+
+按 `Arn` 和 `TYPE` 判断凭证能否用于第 1 步(第 1 步要用凭证换取控制台登录):
+
+| Arn | TYPE | 能否用于第 1 步 |
+|---|---|---|
+| `...:assumed-role/...` | 任意(`container-role`、`shared-credentials-file`、`sso`、`iam-role` 等) | 可以 |
+| `...:user/...` | `shared-credentials-file` 或 `env` (IAM 用户访问密钥) | 可以,该用户需有 `sts:GetFederationToken` 权限 |
+| `...:user/...` | `container-role` (IAM 用户登录控制台后 CloudShell 自带的凭证) | **不可以**,第 1 步会卡在等"重置密码"按钮超时。改为 `export AWS_PROFILE=<访问密钥 profile>` 后重新检查 |
+| `...:root` | 任意 | 不要使用 root |
+
+其它各项:
+
+- `AWS_REGION`: 必须是 Identity Center 所在区域;`list-instances` 输出 `d-` 开头的 ID 才算通过,为空说明区域或账户不对
+- `google-chrome --version`: 报 command not found 时先安装 Chrome(CloudShell 见上一节第 2 步)
+- 第 2、3 步: 第 2 步只调用 Identity Center API,上表中除 root 外的凭证都可以;第 3 步只用 csv 中各用户的用户名和密码,与 AWS 凭证无关
 
 ## 第 1 步: 创建用户
 
